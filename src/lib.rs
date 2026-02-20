@@ -40,8 +40,18 @@ impl<'a> DiffableArguments<'a> {
     }
 
     pub fn to_bump_str(self, bump: &Bump) -> bumpalo::collections::String {
+        let mut capacity = min_size(self.static_segments);
+        for seg in self.dynamic_segments {
+            capacity += match seg {
+                Entry::U32(_) => 10,
+                Entry::I32(_) => 11,
+                Entry::Bool(true) => 4,
+                Entry::Bool(false) => 5,
+                Entry::Str(s) => s.len(),
+            };
+        }
         let mut bump_str =
-            bumpalo::collections::String::with_capacity_in(min_size(self.static_segments), bump);
+            bumpalo::collections::String::with_capacity_in(capacity, bump);
         for (static_seg, dynamic_seg) in self
             .static_segments
             .iter()
