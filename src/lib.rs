@@ -435,37 +435,106 @@ pub trait Writable {
     fn write(self, into: &mut BumpVec<u8>);
 }
 
+static DIGIT_PAIRS: &[u8; 200] = b"\
+    00010203040506070809\
+    10111213141516171819\
+    20212223242526272829\
+    30313233343536373839\
+    40414243444546474849\
+    50515253545556575859\
+    60616263646566676869\
+    70717273747576777879\
+    80818283848586878889\
+    90919293949596979899";
+
+#[inline(always)]
+fn write_unsigned_to(mut n: u64, to: &mut BumpVec<u8>) {
+    if n == 0 {
+        to.push(b'0');
+        return;
+    }
+
+    let len = digit_count_u64(n);
+    to.reserve(len);
+    let old_len = to.len();
+    let ptr = to.as_mut_ptr();
+    let mut pos = old_len + len;
+
+    while n >= 100 {
+        let rem = (n % 100) as usize * 2;
+        n /= 100;
+        pos -= 2;
+        unsafe {
+            ptr.add(pos).write(DIGIT_PAIRS[rem]);
+            ptr.add(pos + 1).write(DIGIT_PAIRS[rem + 1]);
+        }
+    }
+
+    if n >= 10 {
+        let rem = n as usize * 2;
+        pos -= 2;
+        unsafe {
+            ptr.add(pos).write(DIGIT_PAIRS[rem]);
+            ptr.add(pos + 1).write(DIGIT_PAIRS[rem + 1]);
+        }
+    } else {
+        pos -= 1;
+        unsafe {
+            ptr.add(pos).write(n as u8 + b'0');
+        }
+    }
+
+    #[allow(clippy::uninit_vec)]
+    unsafe {
+        to.set_len(old_len + len);
+    }
+}
+
+#[inline(always)]
+fn write_signed_to(val: i64, to: &mut BumpVec<u8>) {
+    if val < 0 {
+        to.push(b'-');
+        let abs = if val == i64::MIN {
+            (i64::MAX as u64) + 1
+        } else {
+            (-val) as u64
+        };
+        write_unsigned_to(abs, to);
+    } else {
+        write_unsigned_to(val as u64, to);
+    }
+}
+
+#[inline(always)]
+fn digit_count_u64(n: u64) -> usize {
+    if n < 10 { 1 }
+    else if n < 100 { 2 }
+    else if n < 1_000 { 3 }
+    else if n < 10_000 { 4 }
+    else if n < 100_000 { 5 }
+    else if n < 1_000_000 { 6 }
+    else if n < 10_000_000 { 7 }
+    else if n < 100_000_000 { 8 }
+    else if n < 1_000_000_000 { 9 }
+    else if n < 10_000_000_000 { 10 }
+    else if n < 100_000_000_000 { 11 }
+    else if n < 1_000_000_000_000 { 12 }
+    else if n < 10_000_000_000_000 { 13 }
+    else if n < 100_000_000_000_000 { 14 }
+    else if n < 1_000_000_000_000_000 { 15 }
+    else if n < 10_000_000_000_000_000 { 16 }
+    else if n < 100_000_000_000_000_000 { 17 }
+    else if n < 1_000_000_000_000_000_000 { 18 }
+    else if n < 10_000_000_000_000_000_000 { 19 }
+    else { 20 }
+}
+
 macro_rules! write_unsized {
     ($t: ty) => {
         impl Writable for $t {
+            #[inline(always)]
             fn write(self, to: &mut BumpVec<u8>) {
-                let mut n = self;
-                let mut n2 = n;
-                let mut num_digits = 0;
-                while n2 > 0 {
-                    n2 /= 10;
-                    num_digits += 1;
-                }
-                let len = num_digits.max(1);
-                to.reserve(len);
-                let ptr = to.as_mut_ptr().cast::<u8>();
-                let old_len = to.len();
-                let mut i = len - 1;
-                loop {
-                    unsafe { ptr.add(old_len + i).write((n % 10) as u8 + b'0') }
-                    n /= 10;
-
-                    if n == 0 {
-                        break;
-                    } else {
-                        i -= 1;
-                    }
-                }
-
-                #[allow(clippy::uninit_vec)]
-                unsafe {
-                    to.set_len(old_len + (len - i));
-                }
+                write_unsigned_to(self as u64, to);
             }
         }
     };
@@ -474,48 +543,9 @@ macro_rules! write_unsized {
 macro_rules! write_sized {
     ($t: ty) => {
         impl Writable for $t {
+            #[inline(always)]
             fn write(self, to: &mut BumpVec<u8>) {
-                let neg = self < 0;
-                let mut n = if neg {
-                    match self.checked_abs() {
-                        Some(n) => n,
-                        None => <$t>::MAX / 2 + 1,
-                    }
-                } else {
-                    self
-                };
-                let mut n2 = n;
-                let mut num_digits = 0;
-                while n2 > 0 {
-                    n2 /= 10;
-                    num_digits += 1;
-                }
-                num_digits = num_digits.max(1);
-                let len = if neg { num_digits + 1 } else { num_digits };
-                to.reserve(len);
-                let ptr = to.as_mut_ptr().cast::<u8>();
-                let old_len = to.len();
-                let mut i = len - 1;
-                loop {
-                    unsafe { ptr.add(old_len + i).write((n % 10) as u8 + b'0') }
-                    n /= 10;
-
-                    if n == 0 {
-                        break;
-                    } else {
-                        i -= 1;
-                    }
-                }
-
-                if neg {
-                    i -= 1;
-                    unsafe { ptr.add(old_len + i).write(b'-') }
-                }
-
-                #[allow(clippy::uninit_vec)]
-                unsafe {
-                    to.set_len(old_len + (len - i));
-                }
+                write_signed_to(self as i64, to);
             }
         }
     };
