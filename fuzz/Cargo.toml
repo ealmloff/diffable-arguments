@@ -1,0 +1,38 @@
+[package]
+name = "diffable-arguments-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+bumpalo = { version = "3.11.1", features = ["collections", "boxed"] }
+
+[dependencies.diffable-arguments]
+path = ".."
+default-features = false
+
+[[bin]]
+name = "fuzz_writable"
+path = "fuzz_targets/fuzz_writable.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_diffable_args"
+path = "fuzz_targets/fuzz_diffable_args.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_format_parser"
+path = "fuzz_targets/fuzz_format_parser.rs"
+test = false
+doc = false
+bench = false

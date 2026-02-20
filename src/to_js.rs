@@ -3,68 +3,64 @@ use js_sys::JsString;
 use sledgehammer_bindgen::bindgen;
 use wasm_bindgen::prelude::wasm_bindgen;
 
-#[wasm_bindgen(inline_js = "export function takes_string(s) {}export function takes_string2(s) {}")]
+#[wasm_bindgen(inline_js = r#"
+export function takes_string(s) {}
+export function takes_string2(s) {}
+
+export class DiffableBase {
+    constructor() {
+        this.current_text = "";
+        this.cache = [];
+    }
+
+    take() {
+        let temp = this.current_text;
+        this.current_text = "";
+        return temp;
+    }
+}
+"#)]
 extern "C" {
     #[wasm_bindgen]
     fn takes_string(s: JsString);
 
     #[wasm_bindgen]
     fn takes_string2(s: String);
+
+    pub type DiffableBase;
+
+    #[wasm_bindgen(method)]
+    fn take(this: &DiffableBase) -> JsString;
 }
 
 #[bindgen]
 mod js {
-    const JS: &str = r#"
-        let current_text = "";
-        const cache = [];
-        let temp;
-
-        export function take() {
-            temp = current_text;
-            current_text = "";
-            return temp;
-        }
-    "#;
-
-    extern "C" {
-        #[wasm_bindgen]
-        fn take() -> JsString;
-    }
+    #[extends(DiffableBase)]
+    struct Channel;
 
     fn add_bool(n: u8) {
-        "current_text+=n===0;"
+        "this.current_text+=$n$===0;"
     }
 
     fn add_num(n: u32) {
-        "current_text+=n;"
+        "this.current_text+=$n$;"
     }
 
     fn add_str(str: &str<u16>) {
-        "current_text+=str;"
+        "this.current_text+=$str$;"
     }
 
     fn add_static_str(id: u32) {
-        "current_text+=cache[id];"
+        "this.current_text+=this.cache[$id$];"
     }
 
     fn static_str(id: u32, str: &'static str<u16>) {
-        "cache[id]=str;"
-    }
-
-    fn takes_string(s3: &str) {
-        "let s2 = s3;"
+        "this.cache[$id$]=$str$;"
     }
 }
 
 fn set_static_str(channel: &mut Channel, id: u32, str: &'static str) {
-    static mut MAX_ID: u32 = u32::MAX;
-
-    unsafe {
-        // if id > MAX_ID || MAX_ID == u32::MAX {
-        // MAX_ID = id;
-        channel.static_str(id, str);
-        // }
-    }
+    channel.static_str(id, str);
 }
 
 fn format_diffable_args(channel: &mut Channel, args: DiffableArguments) -> JsString {
@@ -96,7 +92,8 @@ fn format_diffable_args(channel: &mut Channel, args: DiffableArguments) -> JsStr
         channel.add_static_str(last);
     }
     channel.flush();
-    take()
+    let base: &DiffableBase = channel.js_channel().as_ref();
+    base.take()
 }
 
 impl From<DiffableArguments<'_>> for JsString {

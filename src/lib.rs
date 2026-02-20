@@ -466,17 +466,11 @@ macro_rules! write_sized {
         impl Writable for $t {
             fn write(self, to: &mut BumpVec<u8>) {
                 let neg = self < 0;
-                let mut n = if neg {
-                    match self.checked_abs() {
-                        Some(n) => n,
-                        None => <$t>::MAX / 2 + 1,
-                    }
-                } else {
-                    self
-                };
+                // Work with negative numbers to avoid overflow on MIN values
+                let mut n = if neg { self } else { -self };
                 let mut n2 = n;
                 let mut num_digits = 0;
-                while n2 > 0 {
+                while n2 < 0 {
                     n2 /= 10;
                     num_digits += 1;
                 }
@@ -487,7 +481,7 @@ macro_rules! write_sized {
                 let old_len = to.len();
                 let mut i = len - 1;
                 loop {
-                    unsafe { ptr.add(old_len + i).write((n % 10) as u8 + b'0') }
+                    unsafe { ptr.add(old_len + i).write((-(n % 10)) as u8 + b'0') }
                     n /= 10;
 
                     if n == 0 {
